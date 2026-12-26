@@ -1,0 +1,218 @@
+package com.mrsogib.anywallpaper
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.service.wallpaper.WallpaperService
+import android.view.GestureDetector
+import android.view.MotionEvent
+import android.view.SurfaceHolder
+import java.util.Calendar
+import java.util.concurrent.Executors
+import kotlin.math.max
+import kotlin.math.min
+
+/** The live wallpaper: draws the current image, handles double tap, timer and the 2 AM refresh. */
+class WallService : WallpaperService() {
+    override fun onCreateEngine(): Engine = WallEngine()
+
+    private inner class WallEngine : Engine() {
+        private val main = Handler(Looper.getMainLooper())
+        private val worker = Executors.newSingleThreadExecutor()   // loading must not freeze the screen
+        private var taps: GestureDetector? = null
+        private var picture: Picture? = null
+        private var shown: String? = null
+        private var loading: String? = null
+        private var isShowing = false
+        private var scanning = false
+        private var destroyed = false
+        private var failures = 0
+        // Crossfade (added): snapshot of the old screen, a buffer for the new image, and the start time.
+        // Two screen-sized bitmaps are blended, because that is fast enough to stay smooth.
+        private var fadeFrom: Bitmap? = null
+        private var fadeTo: Bitmap? = null
+        private var fadeStart = 0L
+        private val fadePaint = Paint()
+
+        private val frame: Runnable = Runnable { draw() }
+        private val check: Runnable = Runnable { update() }
+
+        override fun onCreate(surfaceHolder: SurfaceHolder) {
+            super.onCreate(surfaceHolder)
+            // Raw touches work on more launchers than the launcher's own "tap" message.
+            setTouchEventsEnabled(true)
+            taps = GestureDetector(this@WallService, object : GestureDetector.SimpleOnGestureListener() {
+                override fun onDoubleTap(e: MotionEvent): Boolean {
+                    if (!isPreview) { Store.next(this@WallService); update() }
+                    return true
+                }
+            })
+        }
+
+        override fun onTouchEvent(event: MotionEvent) { taps?.onTouchEvent(event) }
+
+        override fun onVisibilityChanged(visible: Boolean) {
+            isShowing = visible
+            if (visible) { failures = 0; update() }
+            else main.removeCallbacksAndMessages(null)   // no work while hidden, to save battery
+        }
+
+        override fun onSurfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+            super.onSurfaceChanged(holder, format, width, height)
+            endFade()   // changed: snapshots of the old screen size cannot be reused
+            update()
+        }
+
+        override fun onSurfaceDestroyed(holder: SurfaceHolder) {
+            isShowing = false
+            main.removeCallbacksAndMessages(null)
+            super.onSurfaceDestroyed(holder)
+        }
+
+        override fun onDestroy() {
+            destroyed = true
+            main.removeCallbacksAndMessages(null)
+            worker.shutdown()
+            super.onDestroy()
+        }
+
+        /** Brings the screen up to date: refresh list, change if due, load, draw, schedule. */
+        private fun update() {
+            if (!isShowing || destroyed) return
+            val c = this@WallService
+            main.removeCallbacks(check)
+            refreshIfDue()
+            val now = System.currentTimeMillis()
+            var wait = nextTwoAm() - now
+            if (Store.current(c) == null) {
+                Store.next(c)
+            } else if (Store.timerOn(c) && !isPreview) {
+                val interval = Store.minutes(c) * 60_000L
+                var due = Store.prefs(c).getLong("lastChange", 0) + interval
+                if (now >= due) { Store.next(c); due = now + interval }
+                wait = min(wait, due - now)
+            }
+            main.postDelayed(check, max(1000L, wait))
+            load()
+            draw()
+        }
+
+        // Android may sleep through 2 AM, so compare times: if the last scan is older than the latest 2 AM, scan now.
+        private fun refreshIfDue() {
+            val lastTwoAm = nextTwoAm() - 24 * 3_600_000L
+            if (scanning || Store.prefs(this@WallService).getLong("lastScan", 0) >= lastTwoAm) return
+            scanning = true
+            worker.execute {
+                Store.scan(applicationContext)
+                main.post { scanning = false; update() }
+            }
+        }
+
+        private fun nextTwoAm(): Long {
+            val c = Calendar.getInstance()
+            c.set(Calendar.HOUR_OF_DAY, 2)
+            c.set(Calendar.MINUTE, 0)
+            c.set(Calendar.SECOND, 0)
+            c.set(Calendar.MILLISECOND, 0)
+            if (c.timeInMillis <= System.currentTimeMillis()) c.add(Calendar.DAY_OF_MONTH, 1)
+            return c.timeInMillis
+        }
+
+        private fun load() {
+            val want = Store.current(this@WallService) ?: return
+            if (want == shown || want == loading) return
+            loading = want
+            val screen = resources.displayMetrics
+            val maxSide = (max(screen.widthPixels, screen.heightPixels) * 1.5f).toInt()
+            worker.execute {
+                val p = Picture.load(applicationContext, want, maxSide)
+                main.post {
+                    loading = null
+                    if (!destroyed) {
+                        if (p != null) {
+                            // changed: photograph the old screen before swapping, so it can fade into the new one
+                            startFade()
+                            picture = p; shown = want; failures = 0; update()
+                        } else if (++failures < 5) {
+                            Store.next(this@WallService); update()   // skip an unreadable file
+                        }
+                    }
+                }
+            }
+        }
+
+        // Added: keeps what is on screen now as the starting point of the fade.
+        private fun startFade() {
+            if (picture == null || !isShowing) return   // first image, or hidden: nothing to fade from
+            val size = surfaceHolder.surfaceFrame
+            if (size.width() <= 0 || size.height() <= 0) return
+            try {
+                val from = Bitmap.createBitmap(size.width(), size.height(), Bitmap.Config.ARGB_8888)
+                render(Canvas(from))   // if a fade is already running, this continues from its half-way look
+                fadeTo = Bitmap.createBitmap(size.width(), size.height(), Bitmap.Config.ARGB_8888)
+                fadeFrom = from
+                fadeStart = 0L         // the clock starts at the first drawn frame
+            } catch (e: OutOfMemoryError) {
+                endFade()              // low memory: change without the animation
+            }
+        }
+
+        private fun endFade() {
+            fadeFrom = null
+            fadeTo = null
+        }
+
+        // Changed: drawing the current image moved here from draw(), so the fade can use it too.
+        private fun paintCurrent(canvas: Canvas) {
+            val p = picture
+            val item = shown
+            if (p == null || item == null || Store.current(this@WallService) == null) canvas.drawColor(Color.BLACK)
+            else p.draw(canvas, Store.fit(this@WallService, item), Store.crop(this@WallService, item), SystemClock.uptimeMillis())
+        }
+
+        // Added: during a fade every pixel moves gradually from the old colour to the new one.
+        private fun render(canvas: Canvas) {
+            val from = fadeFrom
+            val to = fadeTo
+            if (from == null || to == null) {
+                paintCurrent(canvas)
+                return
+            }
+            val now = SystemClock.uptimeMillis()
+            val first = fadeStart == 0L
+            if (first) fadeStart = now
+            val t = ((now - fadeStart) / FADE_MS.toFloat()).coerceIn(0f, 1f)
+            // a still image is painted into the buffer once; a GIF again on every frame, so it keeps moving
+            if (first || picture?.movie != null) paintCurrent(Canvas(to))
+            canvas.drawBitmap(from, 0f, 0f, null)
+            fadePaint.alpha = (255 * t * t * (3 - 2 * t)).toInt()   // eased: gentle start and end
+            canvas.drawBitmap(to, 0f, 0f, fadePaint)
+            if (t >= 1f) endFade()
+        }
+
+        private fun draw() {
+            main.removeCallbacks(frame)
+            if (!isShowing) return
+            val holder = surfaceHolder
+            var canvas: Canvas? = null
+            try {
+                canvas = holder.lockCanvas()
+                if (canvas == null) return
+                render(canvas)   // changed: was a direct draw, now includes the fade
+            } finally {
+                if (canvas != null) holder.unlockCanvasAndPost(canvas)
+            }
+            // changed: fast frames while fading, otherwise only GIFs need more frames
+            if (fadeFrom != null) main.postDelayed(frame, 16)
+            else if (picture?.movie != null) main.postDelayed(frame, 40)
+        }
+    }
+
+    private companion object {
+        const val FADE_MS = 800L   // added: length of the crossfade
+    }
+}

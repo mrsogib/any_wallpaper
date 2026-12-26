@@ -1,11 +1,13 @@
 # Any Wallpaper
 
-Live wallpaper for Android 6 and newer.
+Live wallpaper for Android 6 and newer, written in Kotlin.
 
 ## Features
 - Pick photos/graphics and folders (no subfolders). JPG, PNG, WebP, BMP, GIF (animated), SVG, HEIC (Android 9+).
 - View: Fill, Fit, Crop, Stretch. One setting for all, with per-image override.
 - Random order; no repeat until every image has been shown.
+- Images change with a smooth crossfade (0.8 s).
+- Several photo/folder sources can be ticked and removed at once.
 - Double tap on home changes the image and restarts the timer.
 - Timer: 5 to 1440 minutes, on/off.
 - List refreshes daily at 2 AM (or the next time the home screen is seen, if the phone was asleep or the wallpaper was hidden).
@@ -15,7 +17,7 @@ Live wallpaper for Android 6 and newer.
 ## Build
 Push to GitHub, open **Actions > Build APK**, download `any_wallpaper-apk`, unzip and install.
 
-## Files (app/src/main/java/com/mrsogib/anywallpaper)
+## Files (app/src/main/kotlin/com/mrsogib/anywallpaper)
 | File | Job |
 |---|---|
 | WallService | live wallpaper, double tap, timer, 2 AM refresh |
