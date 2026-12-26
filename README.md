@@ -1,0 +1,30 @@
+# Any Wallpaper
+
+Live wallpaper for Android 6 and newer.
+
+## Features
+- Pick photos/graphics and folders (no subfolders). JPG, PNG, WebP, BMP, GIF (animated), SVG, HEIC (Android 9+).
+- View: Fill, Fit, Crop, Stretch. One setting for all, with per-image override.
+- Random order; no repeat until every image has been shown.
+- Double tap on home changes the image and restarts the timer.
+- Timer: 5 to 1440 minutes, on/off.
+- List refreshes daily at 2 AM (or the next time the home screen is seen, if the phone was asleep or the wallpaper was hidden).
+- "Use on lock screen too" toggle (Android 7+). Turning it off asks for a still image (JPG/PNG/WebP) for the lock screen.
+- "Permissions & help" page.
+
+## Build
+Push to GitHub, open **Actions > Build APK**, download `any_wallpaper-apk`, unzip and install.
+
+## Files (app/src/main/java/com/mrsogib/anywallpaper)
+| File | Job |
+|---|---|
+| WallService | live wallpaper, double tap, timer, 2 AM refresh |
+| Store | settings, folder scan, shuffle |
+| Picture | loading and drawing images |
+| MainActivity | main screen, lock toggle |
+| ItemsActivity / CropActivity | per-image view |
+| HelpActivity | help page |
+
+## Limits
+- Android limits how many picked files an app can keep (128 up to Android 10, 512 after). Use folders for large sets.
+- `app/debug.p12` is a test signing key. Do not use it to publish the app.
