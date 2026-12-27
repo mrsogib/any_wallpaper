@@ -40,7 +40,15 @@ class MainActivity : Activity() {
             Store.prefs(this).edit().putBoolean("timerOn", on).putLong("lastChange", System.currentTimeMillis()).apply()
         }
         box.addView(timer)
-        Ui.button(box, "Change every ${Store.minutes(this)} minutes") { chooseMinutes() }
+        // Changed: opens a list of ready-made times.
+        Ui.button(box, "Change every ${duration(Store.minutes(this))}") { chooseDuration() }
+
+        // Added: switch for changing at screen unlock (off by default).
+        val unlockSwitch = Switch(this)
+        unlockSwitch.text = "Change at screen unlock"
+        unlockSwitch.isChecked = Store.onUnlock(this)
+        unlockSwitch.setOnCheckedChangeListener { _, on -> Store.prefs(this).edit().putBoolean("onUnlock", on).apply() }
+        box.addView(unlockSwitch)
 
         // Added: choice of change animation.
         Ui.button(box, "Change animation: ${Transition.NAMES[Store.prefs(this).getInt("anim", 0)]}") { chooseAnimation() }
@@ -193,6 +201,27 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this).setTitle("Change animation")
             .setItems(Transition.NAMES) { _, which -> Store.prefs(this).edit().putInt("anim", which).apply(); show() }
             .show()
+    }
+
+    // Added: shows 90 as "90 minutes" and 180 as "3 hours".
+    private fun duration(m: Int) = when {
+        m == 60 -> "1 hour"
+        m % 60 == 0 -> "${m / 60} hours"
+        else -> "$m minutes"
+    }
+
+    // Added: ready-made times; "Custom" keeps the old type-your-own box.
+    private fun chooseDuration() {
+        val times = intArrayOf(5, 10, 15, 30, 60, 180, 360, 720, 1440)
+        val labels = Array(times.size + 1) { if (it < times.size) duration(times[it]) else "Custom..." }
+        AlertDialog.Builder(this).setTitle("Change every")
+            .setItems(labels) { _, which ->
+                if (which == times.size) chooseMinutes()
+                else {
+                    Store.prefs(this).edit().putInt("minutes", times[which]).apply()
+                    show()
+                }
+            }.show()
     }
 
     private fun chooseMinutes() {

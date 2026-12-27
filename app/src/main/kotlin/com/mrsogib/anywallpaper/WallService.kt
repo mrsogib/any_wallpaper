@@ -1,6 +1,10 @@
 package com.mrsogib.anywallpaper
 
 import android.app.WallpaperManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -20,6 +24,28 @@ import kotlin.math.min
 /** The live wallpaper: draws the current image, handles double tap, timer and the 2 AM refresh. */
 class WallService : WallpaperService() {
     override fun onCreateEngine(): Engine = WallEngine()
+
+    // Added: change at screen unlock.
+    // What: Android announces each unlock; if the setting is on, take the next image.
+    // How/why: registered once for the whole service, so two engines never skip two images.
+    private val engines = mutableSetOf<WallEngine>()
+    private val unlock = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (!Store.onUnlock(context)) return
+            Store.next(context)
+            engines.toList().forEach { it.update() }   // hidden ones ignore this and catch up when shown
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        registerReceiver(unlock, IntentFilter(Intent.ACTION_USER_PRESENT))
+    }
+
+    override fun onDestroy() {
+        unregisterReceiver(unlock)
+        super.onDestroy()
+    }
 
     private inner class WallEngine : Engine() {
         private val main = Handler(Looper.getMainLooper())
@@ -67,6 +93,12 @@ class WallService : WallpaperService() {
             return super.onCommand(action, x, y, z, extras, resultRequested)
         }
 
+        // Added: lets the service know this engine, so an unlock can redraw it.
+        override fun onCreate(surfaceHolder: SurfaceHolder) {
+            super.onCreate(surfaceHolder)
+            engines.add(this)
+        }
+
         override fun onVisibilityChanged(visible: Boolean) {
             isShowing = visible
             if (visible) { failures = 0; update() }
@@ -87,13 +119,14 @@ class WallService : WallpaperService() {
 
         override fun onDestroy() {
             destroyed = true
+            engines.remove(this)
             main.removeCallbacksAndMessages(null)
             worker.shutdown()
             super.onDestroy()
         }
 
         /** Brings the screen up to date: refresh list, change if due, load, draw, schedule. */
-        private fun update() {
+        fun update() {   // changed: no longer private, the unlock receiver calls it
             if (!isShowing || destroyed) return
             val c = this@WallService
             main.removeCallbacks(check)

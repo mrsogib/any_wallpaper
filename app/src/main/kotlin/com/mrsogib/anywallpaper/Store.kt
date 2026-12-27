@@ -108,6 +108,8 @@ object Store {
     }
 
     fun timerOn(c: Context) = prefs(c).getBoolean("timerOn", true)
+    // Added: "change at screen unlock" setting, off unless the user turns it on.
+    fun onUnlock(c: Context) = prefs(c).getBoolean("onUnlock", false)
     fun minutes(c: Context) = prefs(c).getInt("minutes", 30)
 
     /** The image's own fit mode if it has one, otherwise the mode for all. */

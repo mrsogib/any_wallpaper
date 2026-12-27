@@ -9,7 +9,8 @@ Live wallpaper for Android 6 and newer, written in Kotlin.
 - Change animation (2 s), picked on the main screen: Slow fade, Pixel dissolve, Circle reveal, Soft wipe, Zoom fade, Pixelate, Ripple. Circle and ripple start where you double tap.
 - Several photo/folder sources can be ticked and removed at once.
 - Double tap on an empty spot of the home screen changes the image and restarts the timer. App icons are ignored. Needs a launcher that reports wallpaper taps.
-- Timer: 5 to 1440 minutes, on/off.
+- Timer: ready-made times from 5 minutes to 24 hours, or a custom number of minutes; on/off.
+- "Change at screen unlock" switch, off by default.
 - List refreshes daily at 2 AM (or the next time the home screen is seen, if the phone was asleep or the wallpaper was hidden).
 - "Use on lock screen too" toggle (Android 7+). Turning it off asks for a still image (JPG/PNG/WebP) for the lock screen.
 - "Permissions & help" page.
