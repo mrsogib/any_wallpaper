@@ -1,5 +1,0 @@
-// Where Gradle downloads the Android build plugin and libraries from.
-pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
-dependencyResolutionManagement { repositories { google(); mavenCentral() } }
-rootProject.name = "any_wallpaper"
-include ':app'

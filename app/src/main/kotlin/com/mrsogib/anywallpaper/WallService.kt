@@ -1,17 +1,19 @@
 package com.mrsogib.anywallpaper
 
+import android.app.WallpaperManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.service.wallpaper.WallpaperService
-import android.view.GestureDetector
-import android.view.MotionEvent
 import android.view.SurfaceHolder
+import android.view.ViewConfiguration
 import java.util.Calendar
 import java.util.concurrent.Executors
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
@@ -22,7 +24,9 @@ class WallService : WallpaperService() {
     private inner class WallEngine : Engine() {
         private val main = Handler(Looper.getMainLooper())
         private val worker = Executors.newSingleThreadExecutor()   // loading must not freeze the screen
-        private var taps: GestureDetector? = null
+        private var lastTapTime = 0L   // changed: remembers the first tap (replaces the touch detector)
+        private var lastTapX = 0
+        private var lastTapY = 0
         private var picture: Picture? = null
         private var shown: String? = null
         private var loading: String? = null
@@ -39,23 +43,29 @@ class WallService : WallpaperService() {
         private val frame: Runnable = Runnable { draw() }
         private val check: Runnable = Runnable { update() }
 
-        override fun onCreate(surfaceHolder: SurfaceHolder) {
-            super.onCreate(surfaceHolder)
-            // Raw touches work on more launchers than the launcher's own "tap" message.
-            setTouchEventsEnabled(true)
-            taps = GestureDetector(this@WallService, object : GestureDetector.SimpleOnGestureListener() {
-                override fun onDoubleTap(e: MotionEvent): Boolean {
-                    if (!isPreview) {
-                        tapX = e.x   // added: circle and ripple start here
-                        tapY = e.y
-                        Store.next(this@WallService); update()
-                    }
-                    return true
+        // Changed: listens to the launcher's "tap" message instead of raw touches.
+        // Why: raw touches include taps on app icons; the launcher sends this only for empty home screen space.
+        // How: two such taps close together in time and place count as a double tap.
+        override fun onCommand(action: String, x: Int, y: Int, z: Int, extras: Bundle?, resultRequested: Boolean): Bundle? {
+            if (action == WallpaperManager.COMMAND_TAP && !isPreview) {
+                val now = SystemClock.uptimeMillis()
+                val slop = ViewConfiguration.get(this@WallService).scaledDoubleTapSlop
+                val isSecond = now - lastTapTime <= ViewConfiguration.getDoubleTapTimeout() &&
+                    abs(x - lastTapX) <= slop && abs(y - lastTapY) <= slop
+                if (isSecond) {
+                    lastTapTime = 0L     // a third tap starts over
+                    tapX = x.toFloat()   // circle and ripple start here
+                    tapY = y.toFloat()
+                    Store.next(this@WallService)
+                    update()
+                } else {
+                    lastTapTime = now
+                    lastTapX = x
+                    lastTapY = y
                 }
-            })
+            }
+            return super.onCommand(action, x, y, z, extras, resultRequested)
         }
-
-        override fun onTouchEvent(event: MotionEvent) { taps?.onTouchEvent(event) }
 
         override fun onVisibilityChanged(visible: Boolean) {
             isShowing = visible

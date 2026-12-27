@@ -24,7 +24,8 @@ class HelpActivity : Activity() {
         Ui.button(box, "Open this app's settings") { open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
         Ui.button(box, "Open battery optimisation list") { open(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
 
-        Ui.text(box, "4. Double tap\nDouble tap an empty spot on the home screen. If nothing happens or the screen turns off, look in your phone or launcher settings for a \"double tap to sleep\" (or similar) gesture and turn it off.")
+        // Changed: explains the launcher requirement, because icon taps are now ignored.
+        Ui.text(box, "4. Double tap\nDouble tap an empty spot on the home screen (icons are ignored). Some home screen apps (launchers) do not report taps; with those, double tap cannot work. If nothing happens or the screen turns off, look in your phone or launcher settings for a \"double tap to sleep\" (or similar) gesture and turn it off.")
         Ui.button(box, "Open phone settings") { open(Intent(Settings.ACTION_SETTINGS)) }
 
         Ui.text(box, "5. Permissions list\nThe only permission is \"set wallpaper\". Android grants it at install, so there is nothing to switch on.")
