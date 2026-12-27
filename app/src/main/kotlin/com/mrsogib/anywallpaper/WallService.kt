@@ -3,7 +3,6 @@ package com.mrsogib.anywallpaper
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -31,12 +30,11 @@ class WallService : WallpaperService() {
         private var scanning = false
         private var destroyed = false
         private var failures = 0
-        // Crossfade (added): snapshot of the old screen, a buffer for the new image, and the start time.
-        // Two screen-sized bitmaps are blended, because that is fast enough to stay smooth.
-        private var fadeFrom: Bitmap? = null
-        private var fadeTo: Bitmap? = null
+        // Changed: the running animation (was a fixed crossfade) and its start time.
+        private var transition: Transition? = null
         private var fadeStart = 0L
-        private val fadePaint = Paint()
+        private var tapX = -1f   // where the last double tap was; -1 means start from the centre
+        private var tapY = -1f
 
         private val frame: Runnable = Runnable { draw() }
         private val check: Runnable = Runnable { update() }
@@ -47,7 +45,11 @@ class WallService : WallpaperService() {
             setTouchEventsEnabled(true)
             taps = GestureDetector(this@WallService, object : GestureDetector.SimpleOnGestureListener() {
                 override fun onDoubleTap(e: MotionEvent): Boolean {
-                    if (!isPreview) { Store.next(this@WallService); update() }
+                    if (!isPreview) {
+                        tapX = e.x   // added: circle and ripple start here
+                        tapY = e.y
+                        Store.next(this@WallService); update()
+                    }
                     return true
                 }
             })
@@ -145,16 +147,23 @@ class WallService : WallpaperService() {
             }
         }
 
-        // Added: keeps what is on screen now as the starting point of the fade.
+        // Keeps what is on screen now as the starting point of the chosen animation.
         private fun startFade() {
-            if (picture == null || !isShowing) return   // first image, or hidden: nothing to fade from
+            val x = tapX
+            val y = tapY
+            tapX = -1f   // changed: a tap position is used once, so timer changes start from the centre
+            tapY = -1f
+            if (picture == null || !isShowing) return   // first image, or hidden: nothing to animate from
             val size = surfaceHolder.surfaceFrame
-            if (size.width() <= 0 || size.height() <= 0) return
+            val w = size.width()
+            val h = size.height()
+            if (w <= 0 || h <= 0) return
             try {
-                val from = Bitmap.createBitmap(size.width(), size.height(), Bitmap.Config.ARGB_8888)
-                render(Canvas(from))   // if a fade is already running, this continues from its half-way look
-                fadeTo = Bitmap.createBitmap(size.width(), size.height(), Bitmap.Config.ARGB_8888)
-                fadeFrom = from
+                val from = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                render(Canvas(from))   // if an animation is running, this continues from its half-way look
+                val to = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                val type = Store.prefs(this@WallService).getInt("anim", 0)   // the one picked on the main screen
+                transition = Transition(type, from, to, if (x < 0) w / 2f else x, if (y < 0) h / 2f else y)
                 fadeStart = 0L         // the clock starts at the first drawn frame
             } catch (e: OutOfMemoryError) {
                 endFade()              // low memory: change without the animation
@@ -162,8 +171,7 @@ class WallService : WallpaperService() {
         }
 
         private fun endFade() {
-            fadeFrom = null
-            fadeTo = null
+            transition = null
         }
 
         // Changed: drawing the current image moved here from draw(), so the fade can use it too.
@@ -174,11 +182,10 @@ class WallService : WallpaperService() {
             else p.draw(canvas, Store.fit(this@WallService, item), Store.crop(this@WallService, item), SystemClock.uptimeMillis())
         }
 
-        // Added: during a fade every pixel moves gradually from the old colour to the new one.
+        // Changed: draws one frame of the running animation, or just the image.
         private fun render(canvas: Canvas) {
-            val from = fadeFrom
-            val to = fadeTo
-            if (from == null || to == null) {
+            val running = transition
+            if (running == null) {
                 paintCurrent(canvas)
                 return
             }
@@ -187,10 +194,8 @@ class WallService : WallpaperService() {
             if (first) fadeStart = now
             val t = ((now - fadeStart) / FADE_MS.toFloat()).coerceIn(0f, 1f)
             // a still image is painted into the buffer once; a GIF again on every frame, so it keeps moving
-            if (first || picture?.movie != null) paintCurrent(Canvas(to))
-            canvas.drawBitmap(from, 0f, 0f, null)
-            fadePaint.alpha = (255 * t * t * (3 - 2 * t)).toInt()   // eased: gentle start and end
-            canvas.drawBitmap(to, 0f, 0f, fadePaint)
+            if (first || picture?.movie != null) paintCurrent(Canvas(running.to))
+            running.draw(canvas, t)
             if (t >= 1f) endFade()
         }
 
@@ -207,12 +212,12 @@ class WallService : WallpaperService() {
                 if (canvas != null) holder.unlockCanvasAndPost(canvas)
             }
             // changed: fast frames while fading, otherwise only GIFs need more frames
-            if (fadeFrom != null) main.postDelayed(frame, 16)
+            if (transition != null) main.postDelayed(frame, 16)
             else if (picture?.movie != null) main.postDelayed(frame, 40)
         }
     }
 
     private companion object {
-        const val FADE_MS = 800L   // added: length of the crossfade
+        const val FADE_MS = 2000L   // changed: every animation lasts 2 seconds (was 0.8)
     }
 }

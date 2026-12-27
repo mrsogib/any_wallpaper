@@ -42,6 +42,9 @@ class MainActivity : Activity() {
         box.addView(timer)
         Ui.button(box, "Change every ${Store.minutes(this)} minutes") { chooseMinutes() }
 
+        // Added: choice of change animation.
+        Ui.button(box, "Change animation: ${Transition.NAMES[Store.prefs(this).getInt("anim", 0)]}") { chooseAnimation() }
+
         Ui.button(box, "Set as wallpaper") { openChooser() }
 
         val lock = Switch(this)
@@ -182,6 +185,13 @@ class MainActivity : Activity() {
     private fun chooseFit() {
         AlertDialog.Builder(this).setTitle("View for all images")
             .setItems(Store.FIT_NAMES) { _, which -> Store.prefs(this).edit().putInt("fit", which).apply(); show() }
+            .show()
+    }
+
+    // Added: saves the picked animation; the wallpaper reads it at the next change.
+    private fun chooseAnimation() {
+        AlertDialog.Builder(this).setTitle("Change animation")
+            .setItems(Transition.NAMES) { _, which -> Store.prefs(this).edit().putInt("anim", which).apply(); show() }
             .show()
     }
 
