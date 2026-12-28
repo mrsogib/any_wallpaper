@@ -7,6 +7,9 @@ android {
     compileSdk = 36
     defaultConfig {
         applicationId = "com.mrsogib.anywallpaper"
+        // Added: protected requirement. What: runs from API 23 to the newest.
+        // How: guard newer calls with Build.VERSION.SDK_INT. Why: do not raise minSdk.
+        // The lint report lists unguarded calls.
         minSdk = 23        // Android 6
         targetSdk = 36     // Android 16
         versionCode = 1
@@ -21,6 +24,15 @@ android {
             keyAlias = "androiddebugkey"
             keyPassword = "android"
         }
+    }
+    // Added: Android version check. What: lint looks for calls newer than minSdk.
+    // How: only the API level checks, with reports. Why: finds them without ever stopping the build.
+    lint {
+        abortOnError = false
+        checkOnly += setOf("NewApi", "InlinedApi", "ObsoleteSdkInt")
+        htmlReport = true
+        xmlReport = true
+        textReport = false
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

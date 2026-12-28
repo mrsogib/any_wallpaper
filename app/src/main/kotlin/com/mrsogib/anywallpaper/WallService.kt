@@ -205,7 +205,7 @@ class WallService : WallpaperService() {
                 val from = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                 render(Canvas(from))   // if an animation is running, this continues from its half-way look
                 val to = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                val type = Store.prefs(this@WallService).getInt("anim", 0)   // the one picked on the main screen
+                val type = Transition.saved(this@WallService)   // changed: skips removed animations
                 transition = Transition(type, from, to, if (x < 0) w / 2f else x, if (y < 0) h / 2f else y)
                 fadeStart = 0L         // the clock starts at the first drawn frame
             } catch (e: OutOfMemoryError) {

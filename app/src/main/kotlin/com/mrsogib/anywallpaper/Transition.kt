@@ -1,5 +1,6 @@
 package com.mrsogib.anywallpaper
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
@@ -10,7 +11,6 @@ import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.RadialGradient
 import android.graphics.Rect
-import android.graphics.RectF
 import android.graphics.Shader
 import kotlin.math.PI
 import kotlin.math.abs
@@ -30,29 +30,20 @@ class Transition(private val type: Int, val from: Bitmap, val to: Bitmap, privat
     private val h = from.height
     private val screen = Rect(0, 0, w, h)
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
-    private val sharp = Paint()   // no smoothing, so pixelate keeps hard square edges
 
     // distance from the start point to the farthest corner: a circle this big covers everything
     private val reach = hypot(max(ox, w - ox), max(oy, h - oy))
 
-    // pixel dissolve: square blocks, turned over in random order
-    private val block = max(8, w / 40)
-    private val columns = (w + block - 1) / block
-    private val order = if (type == DISSOLVE) (0 until columns * ((h + block - 1) / block)).shuffled() else emptyList()
-
-    // extra buffers, made only for the animation that needs them
-    private val small = if (type == PIXELATE) Bitmap.createBitmap(w / 2 + 1, h / 2 + 1, Bitmap.Config.ARGB_8888) else null
+    // extra buffer, made only for ripple (changed: the pixelate buffer was removed with that animation)
     private val mix = if (type == RIPPLE) Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888) else null
     private val verts = FloatArray((MESH_X + 1) * (MESH_Y + 1) * 2)
 
     fun draw(canvas: Canvas, t: Float) {
         val eased = t * t * (3 - 2 * t)   // gentle start and end
         when (type) {
-            DISSOLVE -> dissolve(canvas, t)
             CIRCLE -> circle(canvas, eased)
             WIPE -> wipe(canvas, eased)
             ZOOM -> zoom(canvas, eased)
-            PIXELATE -> pixelate(canvas, t)
             RIPPLE -> ripple(canvas, t)
             else -> fade(canvas, eased)
         }
@@ -62,17 +53,6 @@ class Transition(private val type: Int, val from: Bitmap, val to: Bitmap, privat
         canvas.drawBitmap(from, 0f, 0f, null)
         paint.alpha = (255 * t).toInt()
         canvas.drawBitmap(to, 0f, 0f, paint)
-    }
-
-    private fun dissolve(canvas: Canvas, t: Float) {
-        canvas.drawBitmap(from, 0f, 0f, null)
-        val source = Rect()
-        for (n in 0 until (order.size * t).toInt()) {
-            val x = order[n] % columns * block
-            val y = order[n] / columns * block
-            source.set(x, y, min(w, x + block), min(h, y + block))
-            canvas.drawBitmap(to, source, source, null)
-        }
     }
 
     // Draws the new image only where the mask is solid, which gives a soft edge.
@@ -112,20 +92,6 @@ class Transition(private val type: Int, val from: Bitmap, val to: Bitmap, privat
         canvas.drawBitmap(to, 0f, 0f, paint)
     }
 
-    // First half: old image breaks into bigger squares. Second half: new image sharpens.
-    private fun pixelate(canvas: Canvas, t: Float) {
-        val image = if (t < .5f) from else to
-        val size = 1 + ((1 - abs(2 * t - 1)) * (w / 12)).toInt()
-        val buffer = small ?: return
-        if (size < 2) {
-            canvas.drawBitmap(image, 0f, 0f, null)
-            return
-        }
-        val tiny = Rect(0, 0, max(1, w / size), max(1, h / size))
-        Canvas(buffer).drawBitmap(image, screen, tiny, sharp)   // shrink
-        canvas.drawBitmap(buffer, tiny, screen, sharp)          // blow up again
-    }
-
     // A circle reveal, then the whole picture is bent like water around the circle's edge.
     private fun ripple(canvas: Canvas, t: Float) {
         val buffer = mix ?: return
@@ -154,14 +120,18 @@ class Transition(private val type: Int, val from: Bitmap, val to: Bitmap, privat
     }
 
     companion object {
-        const val DISSOLVE = 1
+        // Changed: pixel dissolve and pixelate removed. The other numbers stay as they were,
+        // so an already saved choice still means the same animation.
+        const val FADE = 0
         const val CIRCLE = 2
         const val WIPE = 3
         const val ZOOM = 4
-        const val PIXELATE = 5
         const val RIPPLE = 6
-        // order matches the numbers above; 0 is the slow fade
-        val NAMES = arrayOf("Slow fade", "Pixel dissolve", "Circle reveal", "Soft wipe", "Zoom fade", "Pixelate", "Ripple")
+        val IDS = intArrayOf(FADE, CIRCLE, WIPE, ZOOM, RIPPLE)
+        val NAMES = arrayOf("Slow fade", "Circle reveal", "Soft wipe", "Zoom fade", "Ripple")   // same order as IDS
+
+        /** The saved choice; a removed animation (1 or 5) falls back to slow fade. */
+        fun saved(c: Context): Int = Store.prefs(c).getInt("anim", FADE).let { if (it in IDS) it else FADE }
         private const val MESH_X = 30
         private const val MESH_Y = 60
     }

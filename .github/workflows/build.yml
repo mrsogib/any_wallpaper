@@ -13,3 +13,18 @@ jobs:
       - run: gradle assembleDebug --stacktrace
       - uses: actions/upload-artifact@v4
         with: { name: any_wallpaper-apk, path: app/build/outputs/apk/debug/app-debug.apk }
+      # Added: what - API level check after the APK is already uploaded. How - Android lint.
+      # Why - to report unguarded newer calls; continue-on-error means it never fails the build.
+      - name: Android Lint (API level check)
+        continue-on-error: true
+        run: gradle lintDebug --no-daemon
+      # Added: what - saves the report as a second download. How - same upload action. Why - to read the findings.
+      - name: Upload lint report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: any_wallpaper-lint-report
+          path: |
+            app/build/reports/lint-results-debug.html
+            app/build/reports/lint-results-debug.xml
+          if-no-files-found: ignore

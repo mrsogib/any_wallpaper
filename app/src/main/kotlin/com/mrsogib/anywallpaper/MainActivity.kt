@@ -6,7 +6,6 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.WallpaperInfo
 import android.app.WallpaperManager
-import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -51,7 +50,8 @@ class MainActivity : Activity() {
         box.addView(unlockSwitch)
 
         // Added: choice of change animation.
-        Ui.button(box, "Change animation: ${Transition.NAMES[Store.prefs(this).getInt("anim", 0)]}") { chooseAnimation() }
+        // Changed: the name is looked up by number, because two animations were removed.
+        Ui.button(box, "Change animation: ${Transition.NAMES[Transition.IDS.indexOf(Transition.saved(this))]}") { chooseAnimation() }
 
         Ui.button(box, "Set as wallpaper") { openChooser() }
 
@@ -73,10 +73,16 @@ class MainActivity : Activity() {
     private fun openChooser() {
         val i = Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER)
             .putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT, ComponentName(this, WallService::class.java))
+        // Changed: was catching only "screen not found". What: any failure now falls back to the list,
+        // then to a message. Why: the app crashed once here; some phones refuse the direct screen.
         try {
             startActivity(i)
-        } catch (e: ActivityNotFoundException) {   // some phones only have the general list
-            startActivity(Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER))
+        } catch (e: Exception) {
+            try {
+                startActivity(Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER))
+            } catch (e2: Exception) {
+                Toast.makeText(this, "Set it from your phone's wallpaper settings", Toast.LENGTH_LONG).show()
+            }
         }
     }
 
@@ -199,7 +205,7 @@ class MainActivity : Activity() {
     // Added: saves the picked animation; the wallpaper reads it at the next change.
     private fun chooseAnimation() {
         AlertDialog.Builder(this).setTitle("Change animation")
-            .setItems(Transition.NAMES) { _, which -> Store.prefs(this).edit().putInt("anim", which).apply(); show() }
+            .setItems(Transition.NAMES) { _, which -> Store.prefs(this).edit().putInt("anim", Transition.IDS[which]).apply(); show() }   // changed: saves the number, not the row
             .show()
     }
 
