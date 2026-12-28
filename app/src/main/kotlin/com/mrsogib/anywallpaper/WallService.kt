@@ -53,6 +53,7 @@ class WallService : WallpaperService() {
         private var lastTapTime = 0L   // changed: remembers the first tap (replaces the touch detector)
         private var lastTapX = 0
         private var lastTapY = 0
+        private var lastTapChange = -10_000L   // added: when a double tap last changed the wallpaper
         private var picture: Picture? = null
         private var shown: String? = null
         private var loading: String? = null
@@ -78,7 +79,12 @@ class WallService : WallpaperService() {
                 val slop = ViewConfiguration.get(this@WallService).scaledDoubleTapSlop
                 val isSecond = now - lastTapTime <= ViewConfiguration.getDoubleTapTimeout() &&
                     abs(x - lastTapX) <= slop && abs(y - lastTapY) <= slop
-                if (isSecond) {
+                // Added: what - ignore a repeat double tap. How - compare with the last one that worked.
+                // Why - a change is allowed only once every 10 seconds; ignored taps do not extend the wait.
+                if (isSecond && now - lastTapChange < 10_000L) {
+                    lastTapTime = 0L
+                } else if (isSecond) {
+                    lastTapChange = now
                     lastTapTime = 0L     // a third tap starts over
                     tapX = x.toFloat()   // circle and ripple start here
                     tapY = y.toFloat()
