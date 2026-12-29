@@ -12,7 +12,11 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.text.InputType
+import android.widget.Button
 import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.Toast
 import kotlin.concurrent.thread
@@ -29,6 +33,8 @@ class MainActivity : Activity() {
         Ui.button(box, "Add photos / graphics") { pick(PHOTOS) }
         Ui.button(box, "Add folder") { pick(FOLDER) }
         Ui.button(box, "Remove a photo or folder source") { removeSource() }
+        // Added: reads the selected folders again on command.
+        Ui.button(box, "Refresh folders") { rescan() }
         Ui.button(box, "Images (${Store.list(this, "items").size})") { startActivity(Intent(this, ItemsActivity::class.java)) }
         Ui.button(box, "View for all: ${Store.FIT_NAMES[Store.prefs(this).getInt("fit", Store.FILL)]}") { chooseFit() }
 
@@ -36,7 +42,8 @@ class MainActivity : Activity() {
         timer.text = "Change automatically"
         timer.isChecked = Store.timerOn(this)
         timer.setOnCheckedChangeListener { _, on ->
-            Store.prefs(this).edit().putBoolean("timerOn", on).putLong("lastChange", System.currentTimeMillis()).apply()
+            Store.prefs(this).edit().putBoolean("timerOn", on).apply()
+            Store.resetTimer(this)   // changed: the screen-on time starts from zero
         }
         box.addView(timer)
         // Changed: opens a list of ready-made times.
@@ -203,10 +210,46 @@ class MainActivity : Activity() {
     }
 
     // Added: saves the picked animation; the wallpaper reads it at the next change.
+    // Changed: each row has the animation name and, beside it, its duration button.
     private fun chooseAnimation() {
-        AlertDialog.Builder(this).setTitle("Change animation")
-            .setItems(Transition.NAMES) { _, which -> Store.prefs(this).edit().putInt("anim", Transition.IDS[which]).apply(); show() }   // changed: saves the number, not the row
-            .show()
+        val rows = LinearLayout(this)
+        rows.orientation = LinearLayout.VERTICAL
+        val scroll = ScrollView(this)
+        scroll.addView(rows)
+        val dialog = AlertDialog.Builder(this).setTitle("Change animation").setView(scroll).create()
+        for ((n, id) in Transition.IDS.withIndex()) {
+            val row = LinearLayout(this)
+            val name = RadioButton(this)
+            name.text = Transition.NAMES[n]
+            name.isChecked = id == Transition.saved(this)
+            name.setOnClickListener {
+                Store.prefs(this).edit().putInt("anim", id).apply()
+                dialog.dismiss()
+                show()
+            }
+            row.addView(name, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            if (id != Transition.NONE) {   // "None" has no duration
+                val time = Button(this)
+                time.text = seconds(Transition.duration(this, id).toInt())
+                time.setOnClickListener { chooseSeconds(id, time) }
+                row.addView(time)
+            }
+            rows.addView(row)
+        }
+        dialog.show()
+    }
+
+    // Added: shows 1500 as "1.5 s" and 2000 as "2 s".
+    private fun seconds(ms: Int) = if (ms % 1000 == 0) "${ms / 1000} s" else "${ms / 1000f} s"
+
+    // Added: duration list for one animation.
+    private fun chooseSeconds(id: Int, button: Button) {
+        val times = intArrayOf(500, 1000, 1500, 2000, 3000, 4000, 5000)
+        AlertDialog.Builder(this).setTitle("Duration")
+            .setItems(Array(times.size) { seconds(times[it]) }) { _, which ->
+                Store.prefs(this).edit().putInt("dur:$id", times[which]).apply()
+                button.text = seconds(times[which])
+            }.show()
     }
 
     // Added: shows 90 as "90 minutes" and 180 as "3 hours".

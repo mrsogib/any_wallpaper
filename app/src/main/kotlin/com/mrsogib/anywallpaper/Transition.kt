@@ -127,8 +127,12 @@ class Transition(private val type: Int, val from: Bitmap, val to: Bitmap, privat
         const val WIPE = 3
         const val ZOOM = 4
         const val RIPPLE = 6
-        val IDS = intArrayOf(FADE, CIRCLE, WIPE, ZOOM, RIPPLE)
-        val NAMES = arrayOf("Slow fade", "Circle reveal", "Soft wipe", "Zoom fade", "Ripple")   // same order as IDS
+        const val NONE = 7   // added: change without animation
+        val IDS = intArrayOf(FADE, CIRCLE, WIPE, ZOOM, RIPPLE, NONE)
+        val NAMES = arrayOf("Slow fade", "Circle reveal", "Soft wipe", "Zoom fade", "Ripple", "None")   // same order as IDS
+
+        // Added: the chosen length of one animation in milliseconds (2 seconds unless changed).
+        fun duration(c: Context, id: Int): Long = Store.prefs(c).getInt("dur:$id", 2000).toLong()
 
         /** The saved choice; a removed animation (1 or 5) falls back to slow fade. */
         fun saved(c: Context): Int = Store.prefs(c).getInt("anim", FADE).let { if (it in IDS) it else FADE }

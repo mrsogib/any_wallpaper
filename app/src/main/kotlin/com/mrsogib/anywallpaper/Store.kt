@@ -3,6 +3,7 @@ package com.mrsogib.anywallpaper
 import android.content.Context
 import android.content.SharedPreferences
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import org.json.JSONArray
@@ -92,7 +93,7 @@ object Store {
 
     /** Takes the next image. Nothing repeats until every image has been shown once. */
     @Synchronized
-    fun next(c: Context) {
+    fun next(c: Context, restartTimer: Boolean = true) {   // changed: unlock changes keep the timer running
         var queue = list(c, "queue")
         if (queue.isEmpty()) {                       // round finished: shuffle everything again
             queue = list(c, "items")
@@ -104,7 +105,49 @@ object Store {
         val item = queue.removeAt(0)
         save(c, "queue", queue)
         // saving the time here restarts the timer, for both double tap and automatic changes
-        prefs(c).edit().putString("current", item).putLong("lastChange", System.currentTimeMillis()).apply()
+        prefs(c).edit().putString("current", item).apply()
+        if (restartTimer) resetTimer(c)
+    }
+
+    // Added: screen-on timer.
+    // What: only time with the display on counts. How: add up the on periods and save the total.
+    // Why: the timer pauses when the display is off and continues afterwards, without using battery.
+    private var onSince = -1L   // start of the current screen-on period; -1 while the screen is off
+
+    fun screenOn(c: Context) {
+        saveUsed(c)
+        onSince = SystemClock.elapsedRealtime()
+    }
+
+    fun screenOff(c: Context) {
+        saveUsed(c)
+        onSince = -1L
+    }
+
+    /** Adds the running period to the saved total. */
+    fun saveUsed(c: Context) {
+        if (onSince < 0) return
+        val now = SystemClock.elapsedRealtime()
+        prefs(c).edit().putLong("used", prefs(c).getLong("used", 0) + now - onSince).apply()
+        onSince = now
+    }
+
+    /** Screen-on milliseconds since the timer last restarted. */
+    fun used(c: Context): Long {
+        saveUsed(c)
+        return prefs(c).getLong("used", 0)
+    }
+
+    fun resetTimer(c: Context) {
+        prefs(c).edit().putLong("used", 0).apply()
+        if (onSince >= 0) onSince = SystemClock.elapsedRealtime()
+    }
+
+    // Added: counts timer changes; true on every 5th one, when the folders should be read again.
+    fun fifthAutoChange(c: Context): Boolean {
+        val n = prefs(c).getInt("autoCount", 0) + 1
+        prefs(c).edit().putInt("autoCount", n % 5).apply()
+        return n >= 5
     }
 
     fun timerOn(c: Context) = prefs(c).getBoolean("timerOn", true)

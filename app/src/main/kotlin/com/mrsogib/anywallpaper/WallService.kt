@@ -11,6 +11,7 @@ import android.graphics.Color
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.service.wallpaper.WallpaperService
 import android.view.SurfaceHolder
@@ -32,18 +33,31 @@ class WallService : WallpaperService() {
     private val unlock = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (!Store.onUnlock(context)) return
-            Store.next(context)
+            Store.next(context, restartTimer = false)   // changed: unlocking does not restart the timer
             engines.toList().forEach { it.update() }   // hidden ones ignore this and catch up when shown
+        }
+    }
+
+    // Added: notes when the display turns on and off, so only screen-on time is counted.
+    private val screen = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_SCREEN_ON) Store.screenOn(context) else Store.screenOff(context)
         }
     }
 
     override fun onCreate() {
         super.onCreate()
+        val filter = IntentFilter(Intent.ACTION_SCREEN_ON)
+        filter.addAction(Intent.ACTION_SCREEN_OFF)
+        registerReceiver(screen, filter)
+        if ((getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive) Store.screenOn(this)
         registerReceiver(unlock, IntentFilter(Intent.ACTION_USER_PRESENT))
     }
 
     override fun onDestroy() {
         unregisterReceiver(unlock)
+        unregisterReceiver(screen)
+        Store.saveUsed(this)   // added: keep the counted time
         super.onDestroy()
     }
 
@@ -63,6 +77,7 @@ class WallService : WallpaperService() {
         private var failures = 0
         // Changed: the running animation (was a fixed crossfade) and its start time.
         private var transition: Transition? = null
+        private var fadeMs = 2000L   // added: length of the running animation
         private var fadeStart = 0L
         private var tapX = -1f   // where the last double tap was; -1 means start from the centre
         private var tapY = -1f
@@ -137,15 +152,20 @@ class WallService : WallpaperService() {
             val c = this@WallService
             main.removeCallbacks(check)
             refreshIfDue()
-            val now = System.currentTimeMillis()
-            var wait = nextTwoAm() - now
+            var wait = nextTwoAm() - System.currentTimeMillis()
+            Store.saveUsed(c)
             if (Store.current(c) == null) {
                 Store.next(c)
             } else if (Store.timerOn(c) && !isPreview) {
+                // Changed: compares screen-on time (was clock time).
                 val interval = Store.minutes(c) * 60_000L
-                var due = Store.prefs(c).getLong("lastChange", 0) + interval
-                if (now >= due) { Store.next(c); due = now + interval }
-                wait = min(wait, due - now)
+                var left = interval - Store.used(c)
+                if (left <= 0) {
+                    Store.next(c)
+                    if (Store.fifthAutoChange(c)) scanNow()   // added: only timer changes are counted
+                    left = interval
+                }
+                wait = min(wait, left)
             }
             main.postDelayed(check, max(1000L, wait))
             load()
@@ -155,7 +175,13 @@ class WallService : WallpaperService() {
         // Android may sleep through 2 AM, so compare times: if the last scan is older than the latest 2 AM, scan now.
         private fun refreshIfDue() {
             val lastTwoAm = nextTwoAm() - 24 * 3_600_000L
-            if (scanning || Store.prefs(this@WallService).getLong("lastScan", 0) >= lastTwoAm) return
+            if (Store.prefs(this@WallService).getLong("lastScan", 0) >= lastTwoAm) return
+            scanNow()
+        }
+
+        // Changed: moved into its own function, so the 2 AM check and the 5th-change check share it.
+        private fun scanNow() {
+            if (scanning) return
             scanning = true
             worker.execute {
                 Store.scan(applicationContext)
@@ -207,11 +233,14 @@ class WallService : WallpaperService() {
             val w = size.width()
             val h = size.height()
             if (w <= 0 || h <= 0) return
+            // added: "None" changes at once, so no snapshots are needed
+            if (Transition.saved(this@WallService) == Transition.NONE) { endFade(); return }
             try {
                 val from = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                 render(Canvas(from))   // if an animation is running, this continues from its half-way look
                 val to = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                 val type = Transition.saved(this@WallService)   // changed: skips removed animations
+                fadeMs = Transition.duration(this@WallService, type)   // added: each animation has its own length
                 transition = Transition(type, from, to, if (x < 0) w / 2f else x, if (y < 0) h / 2f else y)
                 fadeStart = 0L         // the clock starts at the first drawn frame
             } catch (e: OutOfMemoryError) {
@@ -241,7 +270,7 @@ class WallService : WallpaperService() {
             val now = SystemClock.uptimeMillis()
             val first = fadeStart == 0L
             if (first) fadeStart = now
-            val t = ((now - fadeStart) / FADE_MS.toFloat()).coerceIn(0f, 1f)
+            val t = ((now - fadeStart) / fadeMs.toFloat()).coerceIn(0f, 1f)
             // a still image is painted into the buffer once; a GIF again on every frame, so it keeps moving
             if (first || picture?.movie != null) paintCurrent(Canvas(running.to))
             running.draw(canvas, t)
@@ -264,9 +293,5 @@ class WallService : WallpaperService() {
             if (transition != null) main.postDelayed(frame, 16)
             else if (picture?.movie != null) main.postDelayed(frame, 40)
         }
-    }
-
-    private companion object {
-        const val FADE_MS = 2000L   // changed: every animation lasts 2 seconds (was 0.8)
     }
 }
