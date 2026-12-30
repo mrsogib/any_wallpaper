@@ -10,6 +10,7 @@ Live wallpaper for Android 6 and newer, written in Kotlin.
 - Several photo/folder sources can be ticked and removed at once.
 - Double tap on an empty spot of the home screen changes the image and restarts the timer. App icons are ignored. Another double tap within 10 seconds is ignored. Needs a launcher that reports wallpaper taps.
 - Timer: ready-made times from 5 minutes to 24 hours, or a custom number of minutes; on/off. Counts only while the display is on; it pauses when off and resumes (unlocking does not restart it).
+- "When time is up" has three choices: change after 5 seconds on Home (default); change in the background with no animation; or count only time spent on Home.
 - Folders are read again after every 5th timer change, and with the "Refresh folders" button.
 - "Change at screen unlock" switch, off by default.
 - List refreshes daily at 2 AM (or the next time the home screen is seen, if the phone was asleep or the wallpaper was hidden).

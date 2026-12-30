@@ -42,6 +42,8 @@ class WallService : WallpaperService() {
     private val screen = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action == Intent.ACTION_SCREEN_ON) Store.screenOn(context) else Store.screenOff(context)
+            // added: plan the next check again after the display changes
+            engines.toList().forEach { it.update(); it.backgroundCheck() }
         }
     }
 
@@ -71,12 +73,15 @@ class WallService : WallpaperService() {
         private var picture: Picture? = null
         private var shown: String? = null
         private var loading: String? = null
-        private var isShowing = false
+        var isShowing = false   // changed: the service reads it to know whether Home is on screen
+            private set
         private var scanning = false
         private var destroyed = false
         private var failures = 0
         // Changed: the running animation (was a fixed crossfade) and its start time.
         private var transition: Transition? = null
+        private var noAnimation = false   // added: set for a timer change in background mode
+        private var visibleSince = 0L   // added: when the wallpaper last came into view
         private var fadeMs = 2000L   // added: length of the running animation
         private var fadeStart = 0L
         private var tapX = -1f   // where the last double tap was; -1 means start from the centre
@@ -84,6 +89,7 @@ class WallService : WallpaperService() {
 
         private val frame: Runnable = Runnable { draw() }
         private val check: Runnable = Runnable { update() }
+        private val away: Runnable = Runnable { backgroundCheck() }   // added
 
         // Changed: listens to the launcher's "tap" message instead of raw touches.
         // Why: raw touches include taps on app icons; the launcher sends this only for empty home screen space.
@@ -122,8 +128,11 @@ class WallService : WallpaperService() {
 
         override fun onVisibilityChanged(visible: Boolean) {
             isShowing = visible
+            if (visible) visibleSince = SystemClock.uptimeMillis()   // added: start of this stay on Home
             if (visible) { failures = 0; update() }
-            else main.removeCallbacksAndMessages(null)   // no work while hidden, to save battery
+            else stopWork()   // no drawing while hidden, to save battery
+            countHome()      // added: tells the timer whether Home is on screen
+            if (visible) main.removeCallbacks(away) else backgroundCheck()
         }
 
         override fun onSurfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
@@ -134,7 +143,9 @@ class WallService : WallpaperService() {
 
         override fun onSurfaceDestroyed(holder: SurfaceHolder) {
             isShowing = false
-            main.removeCallbacksAndMessages(null)
+            stopWork()
+            main.removeCallbacks(away)
+            countHome()
             super.onSurfaceDestroyed(holder)
         }
 
@@ -142,8 +153,37 @@ class WallService : WallpaperService() {
             destroyed = true
             engines.remove(this)
             main.removeCallbacksAndMessages(null)
+            countHome()
             worker.shutdown()
             super.onDestroy()
+        }
+
+        // Changed: stops only the drawing and checking, so an image that is still loading is not lost.
+        private fun stopWork() {
+            main.removeCallbacks(frame)
+            main.removeCallbacks(check)
+        }
+
+        private fun countHome() {
+            Store.home(this@WallService, engines.any { !it.isPreview && it.isShowing })
+        }
+
+        // Added: background mode. What - change while you are away. How - wait for the remaining
+        // screen-on time, then load the new image so it is ready before you press Home.
+        fun backgroundCheck() {
+            val c = this@WallService
+            main.removeCallbacks(away)
+            if (destroyed || isShowing || isPreview || !Store.displayOn) return
+            if (!Store.timerOn(c) || Store.dueMode(c) != Store.BACKGROUND) return
+            val interval = Store.minutes(c) * 60_000L
+            var left = interval - Store.used(c)
+            if (left <= 0) {
+                Store.next(c)
+                if (Store.fifthAutoChange(c)) scanNow()
+                left = interval
+                load()
+            }
+            main.postDelayed(away, max(1000L, left))
         }
 
         /** Brings the screen up to date: refresh list, change if due, load, draw, schedule. */
@@ -160,7 +200,14 @@ class WallService : WallpaperService() {
                 // Changed: compares screen-on time (was clock time).
                 val interval = Store.minutes(c) * 60_000L
                 var left = interval - Store.used(c)
-                if (left <= 0) {
+                // Added: what - a due timer change waits until you have stayed on Home for 5 seconds.
+                // How - check again when the rest of the 5 seconds has passed; leaving Home cancels that check.
+                // Why - the wallpaper must not change at the very moment you press Home.
+                val settle = 5_000L - (SystemClock.uptimeMillis() - visibleSince)
+                if (left <= 0 && settle > 0 && Store.dueMode(c) == Store.DELAY) {   // changed: only in that mode
+                    left = settle
+                } else if (left <= 0) {
+                    noAnimation = Store.dueMode(c) == Store.BACKGROUND   // added
                     Store.next(c)
                     if (Store.fifthAutoChange(c)) scanNow()   // added: only timer changes are counted
                     left = interval
@@ -228,6 +275,9 @@ class WallService : WallpaperService() {
             val y = tapY
             tapX = -1f   // changed: a tap position is used once, so timer changes start from the centre
             tapY = -1f
+            val skip = noAnimation   // added: used once
+            noAnimation = false
+            if (skip) { endFade(); return }
             if (picture == null || !isShowing) return   // first image, or hidden: nothing to animate from
             val size = surfaceHolder.surfaceFrame
             val w = size.width()

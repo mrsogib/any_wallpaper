@@ -49,6 +49,9 @@ class MainActivity : Activity() {
         // Changed: opens a list of ready-made times.
         Ui.button(box, "Change every ${duration(Store.minutes(this))}") { chooseDuration() }
 
+        // Added: choice of what happens when the time is up.
+        Ui.button(box, "When time is up: ${Store.DUE_NAMES[Store.dueMode(this)]}") { chooseDueMode() }
+
         // Added: switch for changing at screen unlock (off by default).
         val unlockSwitch = Switch(this)
         unlockSwitch.text = "Change at screen unlock"
@@ -210,6 +213,16 @@ class MainActivity : Activity() {
     }
 
     // Added: saves the picked animation; the wallpaper reads it at the next change.
+    // Added: saves the choice and applies it to the running timer at once.
+    private fun chooseDueMode() {
+        AlertDialog.Builder(this).setTitle("When time is up")
+            .setItems(Store.DUE_NAMES) { _, which ->
+                Store.prefs(this).edit().putInt("dueMode", which).apply()
+                Store.recount(this)
+                show()
+            }.show()
+    }
+
     // Changed: each row has the animation name and, beside it, its duration button.
     private fun chooseAnimation() {
         val rows = LinearLayout(this)

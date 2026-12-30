@@ -112,16 +112,38 @@ object Store {
     // Added: screen-on timer.
     // What: only time with the display on counts. How: add up the on periods and save the total.
     // Why: the timer pauses when the display is off and continues afterwards, without using battery.
-    private var onSince = -1L   // start of the current screen-on period; -1 while the screen is off
+    private var onSince = -1L   // start of the current counting period; -1 while not counting
+    var displayOn = false       // changed: remembered, because counting now also depends on the chosen mode
+        private set
+    private var homeShown = false
+
+    // Added: what to do when the time is up (the three choices on the main screen).
+    const val DELAY = 0       // change after 5 seconds on Home
+    const val BACKGROUND = 1  // change while you are away, without animation
+    const val HOME_TIME = 2   // count only time spent on Home
+    val DUE_NAMES = arrayOf("Change after 5 seconds on Home", "Change in the background (no animation)", "Count only time on Home")
+    fun dueMode(c: Context) = prefs(c).getInt("dueMode", DELAY)
 
     fun screenOn(c: Context) {
-        saveUsed(c)
-        onSince = SystemClock.elapsedRealtime()
+        displayOn = true
+        recount(c)
     }
 
     fun screenOff(c: Context) {
+        displayOn = false
+        recount(c)
+    }
+
+    fun home(c: Context, shown: Boolean) {
+        homeShown = shown
+        recount(c)
+    }
+
+    /** Changed: saves what was counted, then starts or stops counting to match the current state. */
+    fun recount(c: Context) {
         saveUsed(c)
-        onSince = -1L
+        val counting = displayOn && (dueMode(c) != HOME_TIME || homeShown)
+        onSince = if (counting) SystemClock.elapsedRealtime() else -1L
     }
 
     /** Adds the running period to the saved total. */
